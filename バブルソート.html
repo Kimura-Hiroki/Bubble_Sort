@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>バブルソートのしくみ</title>
+  <style>
+    :root{ --bg:#ffffff; --text:#0f172a; --muted:#475569; --panel:#ffffff; --border:#e2e8f0; --warn:#f59e0b; --danger:#ef4444; --ok:#16a34a; --radius:14px; --shadow:0 8px 24px rgba(2,6,23,.06); --blue:#2563eb; }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0; background:#f8fafc; color:var(--text); font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Noto Sans JP,"Hiragino Kaku Gothic ProN","Yu Gothic",Arial}
+    header{max-width:980px; margin:22px auto 12px; padding:0 16px}
+    .title{font-weight:800; font-size:clamp(20px,2.6vw,28px)}
+    .subtitle{color:var(--muted); font-size:14px; margin-top:6px}
+
+    /* 上下 1:1 レイアウト（上:アニメ, 下:コード） */
+    main{max-width:980px; margin:0 auto 20px; padding:0 16px; display:grid; grid-template-columns:1fr; grid-template-rows: 1fr auto; gap:14px; height:calc(100vh - 120px)}
+    @media (max-height:700px){ main{height:auto; grid-template-rows:auto auto} }
+
+    .card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); min-height:0; display:flex; flex-direction:column}
+    .card .hd{padding:10px 14px; border-bottom:1px solid var(--border); font-weight:700; letter-spacing:.02em}
+    .card .bd{padding:12px 14px; min-height:0; flex:1; display:flex; flex-direction:column}
+
+    /* Viz */
+    .legend{display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:#334155; margin-bottom:8px}
+    .chip{display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border-radius:999px; border:1px solid var(--border); background:#ffffff}
+    .mc{width:10px; height:10px; border-radius:3px}
+    .bars{flex:1; display:flex; align-items:flex-end; gap:8px; border:1px solid var(--border); border-radius:12px; background:#ffffff; padding:12px; overflow:hidden}
+    .bar{flex:1; min-width:26px; background:linear-gradient(180deg,#93c5fd,#bfdbfe); border-radius:10px 10px 6px 6px; color:#0b1628; font-weight:700; display:flex; align-items:flex-end; justify-content:center; padding-bottom:6px; position:relative}
+    .bar.compare{outline:2px solid var(--warn)}
+    .bar.swap{outline:2px solid var(--danger)}
+    .bar.fixed{background:linear-gradient(180deg,#86efac,#bbf7d0)}
+    .bar span{position:absolute; top:6px; font-size:12px; background:rgba(255,255,255,.85); padding:1px 6px; border-radius:6px}
+
+    .comment{margin-top:10px; color:#111827; font-size:15px; font-weight:600}
+
+    /* Controls */
+    .controls{display:flex; gap:10px; align-items:center; margin-top:10px; flex-wrap:wrap}
+    .btn{appearance:none; border:1px solid var(--border); background:#ffffff; padding:8px 12px; border-radius:10px; font-weight:700; cursor:pointer}
+    .btn.primary.playing{background:#16a34a; color:#fff; border-color:#16a34a}
+    .btn.primary.paused{background:#e6efff; border-color:#c7dbff; color:#113a8f}
+    .speed{display:flex; align-items:center; gap:10px; color:#334155; font-size:12px}
+    .speed input[type=range]{accent-color:var(--blue)}
+
+    /* Code */
+    .code{background:#f1f5f9; border:1px solid var(--border); border-radius:10px; padding:10px; line-height:1.65; font-size:14px; overflow:auto; font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace; flex:1; max-height:220px}
+    .ln{display:flex; gap:10px; padding:2px 6px; border-radius:8px; align-items:flex-start}
+    .ln::before{content:attr(data-n); color:#94a3b8; width:2ch; text-align:right; padding-top:2px}
+    .ln.active{background:#e0ecff; outline:1px solid #c7dbff}
+    k{color:#1d4ed8} c{color:#0f766e} v{color:#b91c1c} n{color:#a16207} op{color:#7c3aed}
+
+    .vars{display:flex; gap:14px; margin-top:10px; font-size:15px; font-weight:700}
+    .var{background:#fff; border:2px solid var(--blue); padding:8px 14px; border-radius:12px; color:var(--blue); font-size:16px}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">バブルソートのしくみ</div>
+    <div class="subtitle">アニメーションでバブルソートを理解しよう</div>
+  </header>
+
+  <main>
+    <section class="card" aria-label="アニメーション領域">
+      <div class="hd">アニメーション</div>
+      <div class="bd">
+        <div class="legend">
+          <span class="chip"><span class="mc" style="background:#bfdbfe"></span> 未確定</span>
+          <span class="chip"><span class="mc" style="background:var(--warn)"></span> 比較中</span>
+          <span class="chip"><span class="mc" style="background:var(--danger)"></span> 入れ替え</span>
+          <span class="chip"><span class="mc" style="background:var(--ok)"></span> 確定</span>
+        </div>
+        <div class="bars" id="bars"></div>
+        <div class="controls">
+          <button class="btn primary paused" id="btn-play">▶︎ 再生</button>
+          <button class="btn" id="btn-back">⏮ 戻る</button>
+          <button class="btn" id="btn-step">⏭ 進める</button>
+          <button class="btn" id="btn-reset">↺ リセット</button>
+          <span style="flex:1"></span>
+          <div class="speed">速度<input id="speed" type="range" min="0" max="100" step="1" value="50" /></div>
+        </div>
+        <div class="comment" id="comment">繰り返し1 回目の準備：最大が右端へ押し出され、<b>繰り返し終了時</b>に緑で確定します。</div>
+      </div>
+    </section>
+
+    <section class="card" aria-label="コード領域">
+      <div class="hd">Pythonプログラム</div>
+      <div class="bd">
+        <div class="code" id="code">
+          <div class="ln" data-line="1" data-n="1"><k>Data</k> <op>=</op> <v>[73, 35, 67, 26, 74, 11, 83, 22]</v></div>
+          <div class="ln" data-line="2" data-n="2"><k>for</k> <v>i</v> <k>in</k> <c>range</c>(<n>0</n>, <c>len</c>(<v>Data</v>) <op>-</op> <n>1</n>):</div>
+          <div class="ln" data-line="3" data-n="3"><span style="padding-left:1.8em"></span><k>for</k> <v>j</v> <k>in</k> <c>range</c>(<n>0</n>, <c>len</c>(<v>Data</v>) <op>-</op> <v>i</v> <op>-</op> <n>1</n>):</div>
+          <div class="ln" data-line="4" data-n="4"><span style="padding-left:3.6em"></span><k>if</k> <v>Data</v>[<v>j</v>] <op>&gt;</op> <v>Data</v>[<v>j</v> <op>+</op> <n>1</n>]:</div>
+          <div class="ln" data-line="5" data-n="5"><span style="padding-left:5.4em"></span><v>Data</v>[<v>j</v>], <v>Data</v>[<v>j</v> <op>+</op> <n>1</n>] <op>=</op> <v>Data</v>[<v>j</v> <op>+</op> <n>1</n>], <v>Data</v>[<v>j</v>]</div>
+          <div class="ln" data-line="6" data-n="6"><c>print</c>(<v>Data</v>)</div>
+        </div>
+        <div class="vars" id="vars">
+          <div class="var" id="var-i">i = -</div>
+          <div class="var" id="var-j">j = -</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // 初期データと状態
+    const initial = [73, 35, 67, 26, 74, 11, 83, 22];
+    let arr = [...initial];
+    let i = -1, j = 0;            // ループ変数
+    let running = false;          // 自動再生フラグ
+    let timer = null;             // setInterval ハンドル
+    let delay = 650;              // 再生速度（ms）
+    let phase = 'i_init';         // i_init -> j_loop -> compare -> maybe_swap -> next_j
+
+    // Undo 用スナップショット
+    const history = [];
+    function saveSnapshot(){
+      history.push({ arr:[...arr], i, j, phase, comment: comment.textContent, hl: currentHLLine, fixedCount: Math.max(0,i) });
+    }
+    function restoreSnapshot(){
+      if(history.length===0) return;
+      const s = history.pop();
+      arr=[...s.arr]; i=s.i; j=s.j; phase=s.phase; currentHLLine=s.hl;
+      updateVars(); highlightLine(currentHLLine); renderBars(undefined, s.fixedCount); setComment(s.comment);
+    }
+
+    // 速度（右ほど速い）
+    const MIN_DELAY = 200, MAX_DELAY = 1200;
+    function sliderToDelay(val){ const p = val/100; return Math.round(MAX_DELAY - (MAX_DELAY - MIN_DELAY) * p); }
+
+    // DOM
+    const bars=document.getElementById('bars');
+    const code=document.getElementById('code');
+    const varI=document.getElementById('var-i');
+    const varJ=document.getElementById('var-j');
+    const comment=document.getElementById('comment');
+    const btnPlay=document.getElementById('btn-play');
+    const btnBack=document.getElementById('btn-back');
+    const btnStep=document.getElementById('btn-step');
+    const btnReset=document.getElementById('btn-reset');
+    const speedInp=document.getElementById('speed');
+
+    // 描画
+    function renderBars(highlightIndex,fixedOverride){
+      const n=arr.length; bars.innerHTML='';
+      const fixedCount=(typeof fixedOverride==='number')?fixedOverride:Math.max(0,i);
+      for(let idx=0; idx<n; idx++){
+        const el=document.createElement('div');
+        el.className='bar'; el.style.height=(arr[idx]*2)+'px';
+        if(fixedCount>0 && idx>=n-fixedCount) el.classList.add('fixed');
+        if(typeof highlightIndex==='number' && (idx===highlightIndex || idx===highlightIndex+1)) el.classList.add('compare');
+        el.innerHTML=`<span>${arr[idx]}</span>`;
+        bars.appendChild(el);
+      }
+    }
+
+    // コード行ハイライト
+    let currentHLLine = 1;
+    function highlightLine(n){
+      [...code.querySelectorAll('.ln')].forEach(el=>el.classList.remove('active'));
+      const ln=code.querySelector(`.ln[data-line="${n}"]`);
+      if(ln){ ln.classList.add('active'); currentHLLine=n; }
+    }
+
+    // 表示補助
+    function updateVars(){ varI.textContent=`i = ${i>=0?i:'-'}`; varJ.textContent=`j = ${i>=0?j:'-'}`; }
+    function setComment(t){ comment.textContent=t; }
+
+    // 1ステップ実行
+    function step(){
+      const n=arr.length;
+      switch(phase){
+        case 'i_init':{
+          saveSnapshot();
+          i++;
+          if(i>=n-1){
+            // すべての繰り返しが終了 → 全棒を緑
+            highlightLine(6);
+            renderBars(undefined, n);
+            setComment('完成！ すべての棒が緑（確定）になりました。');
+            running=false; stop(); return;
+          }
+          j=0; updateVars(); highlightLine(2); renderBars();
+          setComment(`繰り返し${i+1} 回目開始。比較回数は len(Data)-i-1 = ${n-i-1} 回`);
+          phase='j_loop';
+          break;
+        }
+        case 'j_loop':{
+          if(j>=n-i-1){
+            saveSnapshot();
+            renderBars(undefined, i+1);
+            setComment(`繰り返し${i+1} 回目が終了。最大が右端へ行き、そこが確定（緑）になります。`);
+            phase='i_init';
+            break;
+          }
+          saveSnapshot();
+          highlightLine(3); renderBars();
+          setComment(`j=${j} と j+1=${j+1} を考えます。`);
+          phase='compare';
+          break;
+        }
+        case 'compare':{
+          saveSnapshot();
+          highlightLine(4); renderBars(j);
+          setComment(`${arr[j]} と ${arr[j+1]} の大小を比較します。条件 Data[j] > Data[j+1] ?`);
+          phase='maybe_swap';
+          break;
+        }
+        case 'maybe_swap':{
+          saveSnapshot();
+          if(arr[j] > arr[j+1]){
+            highlightLine(5);
+            [arr[j],arr[j+1]] = [arr[j+1],arr[j]];
+            renderBars(j);
+            setComment('真（True） → 大きい数が右になるように入れ替えます。');
+          }else{
+            setComment('偽（False） → そのまま。');
+          }
+          phase='next_j';
+          break;
+        }
+        case 'next_j':{
+          saveSnapshot();
+          j++; updateVars(); phase='j_loop';
+          break;
+        }
+      }
+    }
+
+    // 再生・停止・戻る・その他
+    function play(){ if(running) return; running=true; timer=setInterval(step,delay); btnPlay.textContent='⏸ 一時停止'; btnPlay.classList.remove('paused'); btnPlay.classList.add('playing'); }
+    function stop(){ running=false; if(timer){ clearInterval(timer); timer=null; } btnPlay.textContent='▶︎ 再生'; btnPlay.classList.remove('playing'); btnPlay.classList.add('paused'); }
+    function reset(){ stop(); arr=[...initial]; i=-1; j=0; phase='i_init'; history.length=0; updateVars(); highlightLine(1); renderBars(undefined,0); setComment('繰り返し1 回目の準備：最大が右端へ押し出され、繰り返しの終了時に右端が緑で確定します。'); }
+
+    // イベント
+    btnPlay.addEventListener('click',()=>{ running?stop():play(); });
+    btnBack.addEventListener('click',()=>{ stop(); restoreSnapshot(); });
+    btnStep.addEventListener('click',()=>{ stop(); step(); });
+    btnReset.addEventListener('click', reset);
+    speedInp.addEventListener('input',()=>{ delay=sliderToDelay(Number(speedInp.value)); if(running){ stop(); play(); } });
+
+    // キーボード: Space=再生/停止, B=戻る, N=進める, R=リセット
+    window.addEventListener('keydown',(e)=>{
+      if(e.target.tagName==='INPUT'||e.target.isContentEditable) return;
+      if(e.code==='Space'){ e.preventDefault(); running?stop():play(); }
+      if(e.key==='b'||e.key==='B'){ e.preventDefault(); stop(); restoreSnapshot(); }
+      if(e.key==='n'||e.key==='N'){ e.preventDefault(); stop(); step(); }
+      if(e.key==='r'||e.key==='R'){ e.preventDefault(); reset(); }
+    });
+
+    // 初期化
+    delay=sliderToDelay(Number(speedInp.value));
+    reset();
+  </script>
+</body>
+</html>
